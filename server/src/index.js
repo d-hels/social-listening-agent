@@ -1,4 +1,4 @@
-// Starts the server. Not used on Vercel, which calls the app through api/index.mjs.
+// Starts the server.
 import app from './app.js';
 
 const PORT = process.env.PORT || 3001;

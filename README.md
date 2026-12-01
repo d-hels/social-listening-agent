@@ -40,5 +40,6 @@ npm run build   # installs deps and builds the React app into client/dist
 npm start       # serves the API only, on $PORT
 ```
 
-On Vercel (see `vercel.json`), Vercel serves `client/dist` and runs the Express app
-for `/api` through `api/index.mjs`. Set the project's Root Directory to the repo root.
+On Vercel this is two projects from the same repo: one with Root Directory `client`
+(the page; `client/vercel.json` forwards `/api` to the server) and one with Root
+Directory `server` (the API).
