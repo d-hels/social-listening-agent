@@ -12,8 +12,7 @@ client/   React app (Vite) — the user interface
 server/   Express API — talks to platform APIs and the AI model, keeps API keys secret
 ```
 
-In production, the Express server also serves the built React app, so the project
-deploys as a single service.
+The Express server only answers `/api` requests. It does not serve the React app.
 
 ## Running locally
 
@@ -38,5 +37,8 @@ Posts, replies and the list of people already contacted are saved in the browser
 
 ```bash
 npm run build   # installs deps and builds the React app into client/dist
-npm start       # serves API + React app on $PORT
+npm start       # serves the API only, on $PORT
 ```
+
+On Vercel (see `vercel.json`), Vercel serves `client/dist` and runs the Express app
+for `/api` through `api/index.mjs`. Set the project's Root Directory to the repo root.
