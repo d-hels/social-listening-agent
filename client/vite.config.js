@@ -8,7 +8,7 @@ export default defineConfig({
     // During development, forward /api requests to the Express server,
     // so the React code can call fetch('/api/...') the same way in dev and production.
     proxy: {
-      '/api': 'http://localhost:3001',
+      '/api': 'https://social-listening-agent-7ohe.vercel.app',
     },
   },
 })
