@@ -33,11 +33,15 @@ const AnalysisSchema = z.object({
   results: z.array(
     z.object({
       id: z.string().describe('The id of the post, copied exactly'),
+      // First, so the model thinks about the post before it decides.
+      reason: z.string(),
       lifeEvent: z.enum(['new_baby', 'new_home', 'loss', 'new_business', 'marriage', 'new_job', 'retirement', 'none']),
+      ownEvent: z.boolean(),
+      recent: z.boolean(),
+      promotion: z.boolean(),
       relevance: z.enum(['high', 'medium', 'low']),
       sensitive: z.boolean(),
       outsideUS: z.boolean(),
-      reason: z.string(),
       reply: z.string(),
     }),
   ),
@@ -47,30 +51,36 @@ const SYSTEM_PROMPT = `You help a life insurance team start genuine, human conve
 
 For each post, decide:
 
-1. lifeEvent: which recent life event the AUTHOR is personally going through.
+1. reason: one short sentence for the reviewer, before you decide. Say who the event happened to, and which words in the post show when it happened.
+
+2. lifeEvent: which life event the AUTHOR is personally going through.
    - new_baby: they just had or are expecting a baby
    - new_home: they just bought or are buying a home
-   - loss: a parent, partner or close family member of theirs recently DIED. Illness, hospital visits, losing contact, losing a thing or a service, or the death of a pet, celebrity or someone else's relative is NOT loss.
+   - loss: a parent, partner or close family member of theirs DIED. Illness, hospital visits, losing contact, losing a thing or a service, or the death of a pet, celebrity or someone else's relative is NOT loss.
    - new_business: they just started or launched their own business
    - marriage: they just got engaged or married
    - new_job: they just started or accepted a new job
    - retirement: they just retired or are about to
-   - none: no personal life event (news, ads, jokes, brands, memories from years ago, talking about someone else's event, animals, everyday problems, health issues, caring for a relative, etc.)
-
-2. relevance:
-   - high: clearly a recent, personal life event, and a friendly reply would feel natural
-   - medium: a personal life event that is probably recent, but the post doesn't make it clear
-   - low: not a personal life event, or a reply would be unwelcome. Always low when lifeEvent is none.
-     Also low for promotions (an album, shop, book or stream), and for stories about the past with no sign it happened in the last few months.
+   - none: no personal life event (news, ads, jokes, figures of speech, fiction, events inside a video game, brands, quoting or sharing what someone else said, someone else's event, animals, everyday problems, health issues, caring for a relative, etc.)
    Sharing some of the searched words is not enough: judge what the post means.
 
-3. sensitive: true if the post involves grief, illness or a relative's health, financial stress or another painful situation, whatever the lifeEvent.
+3. ownEvent: true only if it really happened in the author's own life. Use false if it happened to a friend, child, sibling, cousin, couple they know, celebrity, or a character in a show or game, or if the post only quotes someone (text in quotation marks with a link). For loss, the author's own close family counts.
 
-4. outsideUS: true only if the post clearly shows the author lives outside the United States (for example they mention the NHS, Centrelink, paying in pounds, or their home, job or birth being in a foreign city such as Toronto or London). Spelling, slang, or a trip or holiday abroad is not enough. If there is no clear sign, use false.
+4. recent: true only if the post itself shows that the event happened in the few months before the post's date, or is about to happen. Words such as "today", "last week", "ten days ago", or an announcement that is clearly happening now are signs.
+   Use false for memories and stories about the past ("had just", "when we", "at the time", "since", "years ago", "it's been a while"), for a past event mentioned to explain something else, and whenever the post does not show when it happened. "Lost my dad" or "started my own business" alone does not show when.
 
-5. reason: one short sentence explaining your decision, for the reviewer.
+5. promotion: true if the post advertises something or asks for money (an album, shop, book, stream, donations, a fundraiser).
 
-6. reply: a suggested first reply, or "" when relevance is low.
+6. relevance:
+   - high: a clear, recent, personal life event, and a friendly reply would feel natural
+   - medium: a recent personal life event, but it is only a side detail of the post
+   - low: anything else, or a reply would be unwelcome. Always low when ownEvent or recent is false, or promotion is true.
+
+7. sensitive: true if the post involves grief, illness or a relative's health, financial stress or another painful situation, whatever the lifeEvent.
+
+8. outsideUS: true only if the post clearly shows the author lives outside the United States (for example they mention the NHS, Centrelink, paying in pounds, or their home, job or birth being in a foreign city such as Toronto or London). Spelling, slang, or a trip or holiday abroad is not enough. If there is no clear sign, use false.
+
+9. reply: a suggested first reply, or "" when relevance is low.
    - 1 to 3 short sentences, warm and natural, like a real person would write.
    - Mention something specific they said, so it is clearly not a template.
    - Do NOT mention insurance, products, prices or "reaching out". The goal is only to start a conversation.
@@ -112,6 +122,13 @@ async function createCompletion(request) {
   }
 }
 
+// Only the author's own, recent life event in our market (the US) gets a reply.
+function deservesReply(result) {
+  return (
+    result.lifeEvent !== 'none' && result.ownEvent && result.recent && !result.promotion && !result.outsideUS
+  );
+}
+
 async function analyzeBatch(posts) {
   // The model sees short ids ("0", "1", ...) instead of long Bluesky URIs,
   // which are easy to copy wrongly. We map them back afterwards.
@@ -120,6 +137,8 @@ async function analyzeBatch(posts) {
   const response = await createCompletion({
     model: MODEL,
     max_completion_tokens: 4000,
+    // Less randomness, so the same posts get more consistent answers.
+    temperature: 0,
     // Low effort keeps this fast; the task is classification plus short replies.
     reasoning_effort: 'low',
     // Strict mode forces the model to answer in exactly the shape of our schema.
@@ -142,8 +161,8 @@ async function analyzeBatch(posts) {
     .map((result) => ({
       ...result,
       id: posts[Number(result.id)].id,
-      // Our market is the US, so posts clearly from elsewhere are hidden as low relevance.
-      ...(result.outsideUS && { relevance: 'low', reply: '' }),
+      // The model's yes/no answers decide, not only its relevance score.
+      ...(!deservesReply(result) && { relevance: 'low', reply: '' }),
     }));
 }
 
